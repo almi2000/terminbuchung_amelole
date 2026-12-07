@@ -1,80 +1,67 @@
-# 📅 Terminbuchung bei Amelie & Ole
+# Hausverwaltung-Assistent
 
-## 🎭 Weil Zeit ein Luxus ist, den wir uns nicht leisten können!
+Ein eigenständiger E-Mail-Worker mit REST-API, dauerhaftem Eingang und Bedrock-Anbindung. Läuft neben einem bestehenden Ticketsystem in einem separaten Docker-Compose-Projekt. Die erste Version legt Tickets an, ergänzt Nachrichten mit Anhängen und speichert Antwortentwürfe. Mitarbeiter prüfen unklare Fälle über die authentifizierte API. Die interaktive API-Dokumentation liegt unter /docs.
 
-Eine lustige Buchungsseite, die zeigt, dass Amelie und Ole nie Zeit haben. Perfekt für alle, die gerne lachen, während sie vergeblich versuchen, einen Termin zu finden! 😅
+## Schnellstart ohne externe Dienste
 
-## ✨ Features
+Python 3.12 oder neuer verwenden. Im Projektverzeichnis:
 
-- 🗓️ **Interaktiver Kalender** - Monate durchblättern und Termine checken
-- 🚫 **Fast alle Termine ausgebucht** - Weil das Leben zu kurz für freie Zeit ist
-- 🎉 **Lustige Sprüche** - Neue Sprüche bei jedem ausgebuchten Tag
-- 🎊 **Konfetti-Animation** - Für die seltenen freien Termine
-- 📱 **Responsive Design** - Funktioniert auf allen Geräten
-- 🎨 **Modernes UI** - Mit schönen Animationen und Effekten
+```sh
+python -m venv .venv
+. .venv/bin/activate
+pip install -e '.[test]'
+export APP_MODE=demo
+export ASSISTANT_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+uvicorn app.api:create_app --factory --host 127.0.0.1 --port 8010
+```
 
-## 🚀 Deployment auf GitHub Pages
+Das Token im selben Terminal behalten. In einem zweiten Terminal dasselbe Token setzen. Nachricht einliefern und einen Arbeitsschritt auslösen:
 
-### Option 1: Einfach (Empfohlen)
-1. Lade alle Dateien in ein neues GitHub Repository hoch
-2. Gehe zu `Settings` → `Pages`
-3. Wähle `Source: Deploy from a branch`
-4. Wähle `Branch: main` und `Folder: / (root)`
-5. Klicke `Save`
-6. Deine Seite ist in wenigen Minuten unter `https://deinusername.github.io/repositoryname` verfügbar!
+```sh
+curl -H "Authorization: Bearer $ASSISTANT_API_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"provider_id":"mail-1","message_id":"<mail-1@example.test>","sender":"mieter@example.test","subject":"Wasser im Bad","body":"In Wohnung 3 tropft Wasser von der Decke."}' \
+  http://127.0.0.1:8010/messages
+curl -X POST -H "Authorization: Bearer $ASSISTANT_API_TOKEN" http://127.0.0.1:8010/demo/process
+curl -H "Authorization: Bearer $ASSISTANT_API_TOKEN" http://127.0.0.1:8010/demo/tickets
+```
 
-### Option 2: Mit GitHub Actions (Für Profis)
-1. Erstelle einen `.github/workflows/deploy.yml` Ordner
-2. Füge die Workflow-Datei hinzu (siehe unten)
-3. Push zu GitHub - automatisches Deployment!
+Eine Folgeantwort verwendet eine neue provider_id/message_id und `references: ["<mail-1@example.test>"]`. Anhänge werden als `{"name":"foto.jpg","content_type":"image/jpeg","data_base64":"..."}` in `attachments` übergeben. Demodaten liegen in assistant.db. Für automatische Verarbeitung zusätzlich `python -m app.worker` starten. Der Demomodus nutzt einen ausdrücklich einfachen, deterministischen Simulator. Semikolongetrennte Betreffzeilen ergeben mehrere Anliegen. Das Wort „unklar“ im Betreff erzeugt einen Prüffall. Die Demo trifft keine zuverlässigen fachlichen Entscheidungen.
 
-## 📁 Dateien
+## Bedienung
 
-- `index.html` - Hauptseite mit dem Kalender
-- `styles.css` - Super fancy Design mit Animationen
-- `script.js` - Kalenderlogik und lustige Sprüche
-- `README.md` - Diese Datei hier
+Alle Datenendpunkte verlangen `Authorization: Bearer <ASSISTANT_API_TOKEN>`.
 
-## 🎯 Lustige Fakten
+| Endpunkt | Bedienung |
+|---|---|
+| POST /messages | Eingang speichern oder ID eines bereits gespeicherten Eingangs zurückgeben |
+| GET /messages | Status, Vorschlag, erzeugte Ticket-IDs, Aktionsresultate und Fehlergrund lesen. Inhalt kann personenbezogene Daten enthalten. |
+| PUT /pause | `{"paused":true}` stoppt neue Workeraktionen. Bereits laufende Aufrufe können abschließen. Eingang wird weiterhin gespeichert. |
+| POST /messages/{id}/retry | Einen fehlgeschlagenen Job mit unverändertem Aktionsplan erneut starten |
+| POST /messages/{id}/resolve | Einen Prüffall mit `{"plan":{"concerns":[...]}}` auflösen. Je Anliegen summary, disposition new/existing, ticket_id bei existing, draft und urgent übergeben. |
+| GET /health | Authentifizierter Datenbank- und Pausenzustand |
 
-- **Verfügbare Termine**: Nur 5 im ganzen Jahr (für den Spaß!)
-- **Ausgebuchte Termine**: Alle anderen (wie im echten Leben!)
-- **Lustige Sprüche**: Über 10 verschiedene Sprüche über Zeitmanagement
-- **Konfetti**: Bei jedem verfügbaren Termin (selten, aber spektakulär!)
+Ein Prüffall muss von einem Mitarbeiter gelesen werden. Im Plan alle Anliegen als new oder existing zuordnen und den vollständigen Plan zurücksenden. Nach bereits versuchten Ticketaktionen ist eine Änderung des Plans gesperrt. Solche Konflikte müssen anhand der Ticket-API abgeglichen werden. Nach Übernahme eines Tickets durch einen Mitarbeiter werden Nachrichten weiterhin angehängt, Entwürfe aber unterdrückt. Die Live-Ticket-API muss diese Prüfung innerhalb ihrer Aktion implementieren.
 
-## 🎨 Customization
+## Docker auf dem Zielserver
 
-Du kannst die Webseite leicht anpassen:
+1. `.env.example` nach `.env` kopieren und Token/Passwort ersetzen. Das PostgreSQL-Passwort für diese URL-Konfiguration alphanumerisch halten.
+2. `docker network create hausverwaltung-intern` einmal ausführen.
+3. Netz und Alias beim tatsächlichen Ticket-Service ergänzen. Siehe deploy/ticket-network.example.yaml. Private Netze erhalten.
+4. Im Assistentenprojekt `docker compose config` und danach `docker compose up -d --build` ausführen.
+5. API ist unter 127.0.0.1:8010 erreichbar. Externe Nutzung braucht einen entsprechend authentifizierten Reverse Proxy mit TLS.
 
-- **Verfügbare Termine ändern**: Bearbeite das `availableDates` Array in `script.js`
-- **Neue Sprüche hinzufügen**: Füge sie zum `funnyQuotes` Array hinzu
-- **Farben ändern**: Bearbeite die CSS-Variablen in `styles.css`
+Die Projekte starten unabhängig voneinander. Eine vorübergehend unerreichbare Ticket-API führt zu begrenzten Wiederholungen. Ein API-Neustart löscht keine Daten. Die erste Schemaanlage ist unter PostgreSQL durch eine Advisory-Lock zwischen API und Worker serialisiert. Der Postfachabruf verwendet eine Datenbank-Lease gegen parallelen Abruf.
 
-## 🌟 Besondere Features
+## Live-Anbindung
 
-- **Automatische Spruch-Wechsel**: Alle 10 Sekunden ein neuer Spruch
-- **Heute-Markierung**: Der aktuelle Tag wird hervorgehoben
-- **Hover-Effekte**: Schöne Animationen beim Überfahren der Tage
-- **Responsive Design**: Funktioniert perfekt auf Handy, Tablet und Desktop
+`APP_MODE=live` aktivieren, sobald Ticketvertrag und Bedrock-Konfiguration geprüft sind. `TICKET_API_BASE_URL` nutzt den Netzalias und internen Port des Ticket-Containers. Die benötigten API-Fähigkeiten und die vorläufigen Pfade stehen in docs/API.md. Den Adapter an vorhandene Pfade anpassen. Ohne atomare Deduplizierung im Ticketsystem darf die automatische Wiederholung von Schreibaktionen nicht produktiv aktiviert werden.
 
-## 😂 Lustige Sprüche (Beispiele)
+Bedrock verwendet boto3 Converse mit Standard-AWS-Credential-Chain. Eine IAM-Rolle oder zur Laufzeit bereitgestellte AWS-Zugangsdaten verwenden. AWS_REGION und BEDROCK_MODEL_ID konfigurieren. Das Modell muss Converse, Systemnachrichten und die eingesetzte Inferenzkonfiguration unterstützen. Eine vorgeschaltete eigene Bedrock-API benötigt einen zusätzlichen Adapter. Der Code ruft derzeit Bedrock direkt auf.
 
-- "Zeit ist relativ - aber bei uns ist sie immer knapp! ⏰"
-- "Unser Kalender ist voller als ein U-Bahn in der Rush Hour! 🚇"
-- "Wir haben mehr Termine als ein Zahnarzt in der Adventszeit! 🦷"
-- "Zeit ist bei uns wie WLAN - immer da, aber nie verfügbar! 📶"
+Optional IMAP_HOST, IMAP_USER und IMAP_PASSWORD für SSL-IMAP setzen. Für Microsoft/Google mit ausschließlich OAuth muss der Authentifizierungsadapter erweitert werden. Die erste erfolgreiche Aktivierung merkt sich das aktuelle Postfachende und beginnt mit danach eintreffenden Nachrichten. Keine automatische historische Übernahme. Ein UIDVALIDITY-Wechsel stoppt den Abruf und verlangt manuelle Klärung. Der letzte erfolgreiche Abruf und ein Fehlerindikator erscheinen unter /health. Zu große/ungültige Nachrichten und HTML-only-Mails erscheinen als Prüffälle. Spätere Nachrichten werden weiter abgerufen. Das Original bleibt im Postfach. Nachrichten bis 25 MB werden zusätzlich als original_base64 gespeichert. HTML wird noch nicht in Text umgewandelt. Kein SMTP-Versand.
 
-## 🎉 Viel Spaß!
+## Tests und Betriebsgrenzen
 
-Diese Webseite ist ein Spaß-Projekt, das zeigt, wie lustig es sein kann, wenn man nie Zeit hat. Perfekt für alle, die gerne über sich selbst lachen können!
+`python -m pytest -q` ausführen. SQLite wird für lokale, dateibasierte Tests verwendet. Docker/PostgreSQL und echte Anbieter werden auf der Zielumgebung separat geprüft. Interne Tests und Kundenabläufe stehen in tests/. Dieser Stand ist ein Integrationsprototyp. Termine/Wiedervorlagen im Ticketsystem, eine grafische Prüfliste, automatische externe Eskalationen und Bildauswertung sind weitere Ausbauschritte.
 
----
-
-**Made with ❤️ und viel Humor** - Weil das Leben zu kurz für langweilige Terminbuchungen ist!
-
-## 📞 Support
-
-Falls du Fragen hast oder Hilfe brauchst:
-1. Schaue dir den Code an (ist eigentlich selbsterklärend)
-2. Ändere einfach die Daten in der `script.js`
-3. Genieße die lustigen Sprüche! 😄 
+Die Instanz ist für genau einen Kunden und ein Postfach ausgelegt. API und Worker müssen dieselbe Datenbank verwenden. Backups müssen die vollständige PostgreSQL-Datenbank enthalten, da auch Anhänge dort gespeichert werden. Vor einer schemaändernden Folgeversion eine explizite Migration und Wiederherstellungsprobe ergänzen. Aktuell gibt es nur die initiale Schemaanlage. Ein gesundes /health bestätigt die Datenbankerreichbarkeit. Es bestätigt weder die Postfachsynchronisation noch Bedrock- oder Ticket-Erreichbarkeit.

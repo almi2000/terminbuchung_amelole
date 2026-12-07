@@ -1,0 +1,12 @@
+# Merge these settings into the ACTUAL ticket API service in its own project.
+services:
+  ticketsystem:
+    networks:
+      default: {}
+      hausverwaltung-intern:
+        aliases:
+          - ticket-api
+networks:
+  hausverwaltung-intern:
+    external: true
+    name: hausverwaltung-intern
