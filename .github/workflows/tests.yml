@@ -26,5 +26,6 @@ jobs:
           python-version: '3.12'
       - run: pip install -e '.[test]'
       - run: python -m pytest -q
+      - run: cp .env.example .env
       - run: docker compose --env-file .env.example config --quiet
       - run: docker build -t hausverwaltung-assistent:test .
